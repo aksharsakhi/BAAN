@@ -1,0 +1,25 @@
+{
+  "name": "backend",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start:coordinator": "node coordinator/server.js",
+    "start:node-a": "node storage-node/server.js 4001 node-a",
+    "start:node-b": "node storage-node/server.js 4002 node-b",
+    "start:node-c": "node storage-node/server.js 4003 node-c",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.93.3",
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "fs-extra": "^11.3.3",
+    "multer": "^2.0.2",
+    "uuid": "^13.0.0"
+  }
+}

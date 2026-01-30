@@ -1,0 +1,25 @@
+[
+  {
+    "id": "2e66c6cb-bdc5-4260-b0c4-9e63b505c122",
+    "name": "Test Video 1",
+    "duration": 35,
+    "uploadedAt": "2026-01-29T17:49:00.000Z",
+    "chunks": [
+      {"id": "2e66c6cb-bdc5-4260-b0c4-9e63b505c122-chunk-0", "index": 0, "size": 1048576, "nodes": ["node-a"]},
+      {"id": "2e66c6cb-bdc5-4260-b0c4-9e63b505c122-chunk-1", "index": 1, "size": 1048576, "nodes": ["node-a"]},
+      {"id": "2e66c6cb-bdc5-4260-b0c4-9e63b505c122-chunk-2", "index": 2, "size": 1048576, "nodes": ["node-a"]},
+      {"id": "2e66c6cb-bdc5-4260-b0c4-9e63b505c122-chunk-3", "index": 3, "size": 257619, "nodes": ["node-a"]}
+    ]
+  },
+  {
+    "id": "6594b460-58c6-4bcc-b2c4-f39ea46d84a3",
+    "name": "Test Video 2", 
+    "duration": 30,
+    "uploadedAt": "2026-01-29T17:34:00.000Z",
+    "chunks": [
+      {"id": "6594b460-58c6-4bcc-b2c4-f39ea46d84a3-chunk-0", "index": 0, "size": 1048576, "nodes": ["node-a"]},
+      {"id": "6594b460-58c6-4bcc-b2c4-f39ea46d84a3-chunk-1", "index": 1, "size": 1048576, "nodes": ["node-a"]},
+      {"id": "6594b460-58c6-4bcc-b2c4-f39ea46d84a3-chunk-2", "index": 2, "size": 336586, "nodes": ["node-a"]}
+    ]
+  }
+]
