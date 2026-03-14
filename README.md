@@ -8,16 +8,14 @@ BAAN demonstrates how large video content is distributed across multiple storage
 
 **Key Features:**
 - **Coordinator Node**: Handles uploads, chunking, and hashing.
-- **Storage Nodes**: Auto-discovering nodes that register themselves with Supabase upon startup.
+- **Storage Nodes**: Independent nodes that store binary chunks on disk.
 - **Client**: React UI that fetches chunks in parallel from storage nodes, handling failover if a node goes offline.
-- **Supabase Integration**: Authentication and node registry (auto-discovery of storage nodes).
 
 ## 🚀 How to Run
 
 1. **Prerequisites**
    - Node.js (v18 or higher)
    - npm
-   - Supabase account (optional - for authentication)
 
 2. **Install Dependencies**
    ```sh
@@ -59,20 +57,28 @@ BAAN demonstrates how large video content is distributed across multiple storage
    - Storage Node B: http://localhost:4002 (Node B)
    - Storage Node C: http://localhost:4003 (Node C)
 
-6. **Start the Frontend Client**
+6. **Start the Admin Dashboard** (Port 8080)
    ```sh
    npm run dev
    ```
-   Open http://localhost:8080 (or provided port).
+   Open http://localhost:8080 for the Admin control plane.
+
+7. **Start the User Watch App** (Port 3002)
+   ```sh
+   ./start_user.sh
+   # OR
+   npm run user
+   ```
+   Open http://localhost:3002 for the independent User streaming client.
 
 ## 🧪 How to Demonstrate
 
-1. **Upload**: Go to **Admin Dashboard**, upload a video. Watch the Coordinator logs split it into chunks and distribute to nodes.
-2. **Playback**: Go to **User Playback**, select the video. Watch the "Loading Chunks" indicators.
-3. **Failure**: 
-   - Open terminal, find PID of Node A (`lsof -i :4001`) and kill it (`kill -9 <PID>`).
-   - (Or use the Admin Dashboard "Toggle Node" - which sets client-side offline status).
-   - Play video. Watch the client failover and fetch from Replica (Node B or C).
+1. **Upload**: Go to **Admin Dashboard**, select a real `.mp4` file, and upload. Watch the Coordinator logs split it into chunks and distribute them.
+2. **Streaming**: Open the **User Watch App** (port 3002). Select your video and click play.
+3. **Fault Tolerance**: 
+   - While the video is playing (or before), use the Admin Dashboard to set a node to **OFFLINE**.
+   - Watch the User Watch App's "Chunk Routing Table" (click 'Show Chunk Info'). It will show the client automatically rerouting from the offline Primary to the healthy Replica node with zero buffering.
+   - You can also physically kill a node process in your terminal to see real network recovery.
 
 ## 🔧 API Endpoints
 
