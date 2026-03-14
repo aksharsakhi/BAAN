@@ -110,3 +110,6 @@ BAAN demonstrates how large video content is distributed across multiple storage
 - **Fault Tolerance**: Automatic failover to replica nodes
 - **Parallel Processing**: Concurrent chunk fetching from multiple nodes
 - **Load Balancing**: Even distribution across storage nodes
+
+---
+*Created for Distributed Systems Final Project - 2026*
