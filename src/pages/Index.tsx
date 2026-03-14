@@ -29,11 +29,7 @@ const Index = ({ initialView = 'admin' }: IndexProps) => {
     refreshNodes,
     fetchVideos,
   } = useBaanStore();
-  
-  // Debug: Log videos array
-  console.log('Videos array:', videos);
-  console.log('Active view:', activeView);
-  console.log('Videos length:', videos.length);
+
 
   return (
     <div className="min-h-screen bg-background">
@@ -61,8 +57,8 @@ const Index = ({ initialView = 'admin' }: IndexProps) => {
               </div>
               <div className="flex gap-2">
                 <Button onClick={() => setActiveView('admin')}>Go to Admin Panel</Button>
-                <Button 
-                  variant="outline" 
+                <Button
+                  variant="outline"
                   onClick={() => {
                     fetchVideos();
                     // Also refresh nodes to ensure we have current data
@@ -101,7 +97,7 @@ const Index = ({ initialView = 'admin' }: IndexProps) => {
         )}
 
         {activeView === 'nodes' && (
-          <StorageNodesView nodes={nodes} videos={videos} />
+          <StorageNodesView nodes={nodes} videos={videos} onRefresh={refreshNodes} />
         )}
       </main>
     </div>

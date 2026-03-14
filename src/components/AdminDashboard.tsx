@@ -1,10 +1,9 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { Upload, Video, Server, HardDrive, RotateCcw, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { NodeStatusBadge } from './NodeStatusBadge';
-import { ChunkBadge } from './ChunkBadge';
 import { Video as VideoType, StorageNode } from '@/types/baan';
 import { Switch } from '@/components/ui/switch';
 
@@ -14,7 +13,7 @@ interface AdminDashboardProps {
   onUpload: (name: string, file?: File) => void;
   onToggleNode: (nodeId: string) => void;
   onControlNode: (nodeId: string, action: 'up' | 'down') => void;
-  onRefreshNodes: () => void;
+  onRefreshNodes: () => Promise<void> | void;
 }
 
 export function AdminDashboard({ videos, nodes, onUpload, onToggleNode, onControlNode, onRefreshNodes }: AdminDashboardProps) {
@@ -26,41 +25,58 @@ export function AdminDashboard({ videos, nodes, onUpload, onToggleNode, onContro
     'node-b': true,
     'node-c': true,
   });
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const handleRefreshNodes = () => {
-    onRefreshNodes();
-  };
+  const handleRefreshNodes = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      await onRefreshNodes();
+    } finally {
+      // Min 600ms so the spin is visible
+      setTimeout(() => setIsRefreshing(false), 600);
+    }
+  }, [onRefreshNodes]);
 
   const handleUpload = async () => {
-    if (newVideoName.trim()) {
-      setUploadProgress(0);
-      try {
-        // Simulate upload progress
-        const interval = setInterval(() => {
-          setUploadProgress(prev => {
-            if (prev === null || prev >= 100) {
-              clearInterval(interval);
-              return 100;
-            }
-            return prev + 10;
-          });
-        }, 200);
-        
-        await onUpload(newVideoName.trim(), selectedFile || undefined);
-        
-        // Clean up
+    if (!newVideoName.trim()) {
+      alert("Please enter a video name.");
+      return;
+    }
+    if (!selectedFile) {
+      alert("Please select a real video file to upload. Generating an empty 'dummy' file will not allow it to play correctly in the watch app.");
+      return;
+    }
+
+    setUploadProgress(0);
+    // Keep interval ID in a closure variable so we can always clear it
+    let progressInterval: ReturnType<typeof setInterval> | null = setInterval(() => {
+      setUploadProgress(prev => {
+        if (prev === null || prev >= 90) return prev; // stop at 90, let success jump to 100
+        return prev + 8;
+      });
+    }, 250);
+
+    try {
+      await onUpload(newVideoName.trim(), selectedFile || undefined);
+
+      // Success — jump to 100% briefly then clear
+      clearInterval(progressInterval);
+      progressInterval = null;
+      setUploadProgress(100);
+
+      setTimeout(() => {
+        setUploadProgress(null);
         setNewVideoName('');
         setSelectedFile(null);
-        setUploadProgress(null);
-        
-        // Reset file input
         const fileInput = document.getElementById('video-upload-input') as HTMLInputElement;
         if (fileInput) fileInput.value = '';
-      } catch (error) {
-        console.error('Upload failed:', error);
-        setUploadProgress(null);
-        alert('Upload failed. Please try again.');
-      }
+      }, 600); // show 100% for 600ms so user sees success
+
+    } catch (error) {
+      console.error('Upload failed:', error);
+      if (progressInterval) { clearInterval(progressInterval); progressInterval = null; }
+      setUploadProgress(null);
+      alert('Upload failed. Please ensure the backend is running.');
     }
   };
 
@@ -72,9 +88,14 @@ export function AdminDashboard({ videos, nodes, onUpload, onToggleNode, onContro
           <h2 className="text-2xl font-bold tracking-tight">Admin Dashboard</h2>
           <p className="text-muted-foreground">Manage videos and storage nodes</p>
         </div>
-        <Button onClick={handleRefreshNodes} variant="outline" className="flex items-center gap-2">
-          <RotateCcw className="h-4 w-4" />
-          Refresh Nodes
+        <Button
+          onClick={handleRefreshNodes}
+          variant="outline"
+          disabled={isRefreshing}
+          className="flex items-center gap-2"
+        >
+          <RotateCcw className={`h-4 w-4 transition-transform duration-500 ${isRefreshing ? 'animate-spin' : ''}`} />
+          {isRefreshing ? 'Refreshing...' : 'Refresh Nodes'}
         </Button>
       </div>
 
@@ -95,8 +116,8 @@ export function AdminDashboard({ videos, nodes, onUpload, onToggleNode, onContro
                 onChange={(e) => setNewVideoName(e.target.value)}
                 className="flex-1 bg-muted/50"
               />
-              <Button 
-                type="button" 
+              <Button
+                type="button"
                 variant="outline"
                 onClick={() => document.getElementById('video-upload-input')?.click()}
               >
@@ -109,9 +130,9 @@ export function AdminDashboard({ videos, nodes, onUpload, onToggleNode, onContro
                 className="hidden"
                 id="video-upload-input"
               />
-              <Button 
-                onClick={handleUpload} 
-                disabled={!newVideoName.trim() || (!selectedFile && process.env.NODE_ENV !== 'development') || uploadProgress !== null}
+              <Button
+                onClick={handleUpload}
+                disabled={!newVideoName.trim() || uploadProgress !== null}
               >
                 {uploadProgress !== null ? (
                   <>
@@ -138,8 +159,8 @@ export function AdminDashboard({ videos, nodes, onUpload, onToggleNode, onContro
                   <span>{uploadProgress}%</span>
                 </div>
                 <div className="w-full bg-muted rounded-full h-2">
-                  <div 
-                    className="bg-primary h-2 rounded-full transition-all duration-200" 
+                  <div
+                    className="bg-primary h-2 rounded-full transition-all duration-200"
                     style={{ width: `${uploadProgress}%` }}
                   />
                 </div>
@@ -182,7 +203,7 @@ export function AdminDashboard({ videos, nodes, onUpload, onToggleNode, onContro
                       {node.status === 'online' ? '✓ Running' : '✗ Offline'}
                     </span>
                   </div>
-                  
+
                   {/* Admin Control */}
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-muted-foreground">Admin Enabled</span>
@@ -194,7 +215,7 @@ export function AdminDashboard({ videos, nodes, onUpload, onToggleNode, onContro
                       }}
                     />
                   </div>
-                  
+
                   {/* Service Status */}
                   <div className="flex items-center justify-between pt-2 border-t">
                     <span className="text-xs text-muted-foreground">Service Status</span>
@@ -202,7 +223,7 @@ export function AdminDashboard({ videos, nodes, onUpload, onToggleNode, onContro
                       {nodeControls[node.id] && node.status === 'online' ? '✓ Active' : '✗ Inactive'}
                     </span>
                   </div>
-                  
+
                   {/* Node Details */}
                   <div className="pt-2 border-t space-y-1">
                     <div className="text-xs text-muted-foreground font-medium">Node Details</div>
@@ -249,21 +270,45 @@ export function AdminDashboard({ videos, nodes, onUpload, onToggleNode, onContro
                     {video.uploadedAt.toLocaleDateString()}
                   </span>
                 </div>
-                
+
                 {/* Chunk Distribution Matrix */}
                 <div className="space-y-2">
-                  <p className="text-xs text-muted-foreground font-mono">Chunk → Node Mapping:</p>
-                  <div className="flex flex-wrap gap-2">
-                    {video.chunks.map((chunk) => (
-                      <div key={chunk.id} className="flex items-center gap-1.5">
-                        <ChunkBadge nodeId={chunk.nodeId} index={chunk.index} isLoaded />
-                        <span className="text-[10px] font-mono text-muted-foreground">
-                          →{chunk.nodeId.split('-')[1].toUpperCase()}
-                        </span>
-                      </div>
-                    ))}
+                  <p className="text-xs text-muted-foreground font-mono mb-2">Chunk → Node Mapping (Primary + Replica):</p>
+                  <div className="space-y-1.5">
+                    {video.chunks.map((chunk) => {
+                      const nodeColors: Record<string, string> = {
+                        'node-a': 'bg-green-500/20 text-green-600 border-green-500/30',
+                        'node-b': 'bg-blue-500/20 text-blue-600 border-blue-500/30',
+                        'node-c': 'bg-purple-500/20 text-purple-600 border-purple-500/30',
+                      };
+                      const allNodes = [chunk.nodeId, ...(chunk.replicas || [])];
+                      return (
+                        <div key={chunk.id} className="flex items-center gap-2 text-[11px] font-mono">
+                          <span className="text-muted-foreground w-16 shrink-0">Chunk {chunk.index + 1}:</span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {allNodes.map((nodeId, ni) => (
+                              <span
+                                key={nodeId}
+                                className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${nodeColors[nodeId] || 'bg-muted'}`}
+                              >
+                                {ni === 0 ? '★ ' : '⬡ '}
+                                {nodeId.split('-')[1].toUpperCase()}
+                                {ni === 0 ? ' (primary)' : ' (replica)'}
+                              </span>
+                            ))}
+                          </div>
+                          <span className="text-muted-foreground text-[10px]">
+                            {((chunk.size || 0) / 1024).toFixed(0)} KB
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
+                  <p className="text-[10px] text-muted-foreground font-mono pt-1 border-t">
+                    ★ = Primary node &nbsp;|&nbsp; ⬡ = Replica node &nbsp;|&nbsp; N=2 replication factor
+                  </p>
                 </div>
+
               </div>
             ))}
           </div>

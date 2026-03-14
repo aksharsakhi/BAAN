@@ -48,3 +48,4 @@ echo ""
 echo "🎉 Setup complete!"
 echo "To start the node, run: npm start"
 echo "For development mode: npm run dev"
+

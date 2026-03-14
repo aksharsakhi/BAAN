@@ -49,18 +49,18 @@ export function UserPlayback({
 
   // Handle video reassembly when all chunks are loaded
   useEffect(() => {
-    console.log('Effect triggered:', { 
-      activeVideo: !!activeVideo, 
-      loadedChunks: loadedChunks.size, 
-      totalChunks: activeVideo?.chunks.length 
+    console.log('Effect triggered:', {
+      activeVideo: !!activeVideo,
+      loadedChunks: loadedChunks.size,
+      totalChunks: activeVideo?.chunks.length
     });
-    
+
     if (activeVideo && loadedChunks.size === activeVideo.chunks.length) {
       console.log('All chunks loaded, reassembling video');
       const url = reassembleVideo(activeVideo);
       if (url) {
         console.log('Video URL generated:', url);
-        
+
         // Check for final video URL
         const checkFinalUrl = () => {
           const finalUrl = (window as any).finalVideoUrl;
@@ -72,7 +72,7 @@ export function UserPlayback({
             setTimeout(checkFinalUrl, 100);
           }
         };
-        
+
         if (url === '#') {
           checkFinalUrl();
         } else {
@@ -212,7 +212,7 @@ export function UserPlayback({
                     controls={false}
                     onEnded={handleVideoEnd}
                   />
-                  
+
                   {/* Custom Video Controls */}
                   <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/90 to-transparent p-4">
                     {/* Progress Bar */}
@@ -229,7 +229,7 @@ export function UserPlayback({
                         <span>{formatTime(duration)}</span>
                       </div>
                     </div>
-                    
+
                     {/* Control Buttons */}
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
@@ -246,7 +246,7 @@ export function UserPlayback({
                             <Play className="h-4 w-4" />
                           )}
                         </Button>
-                        
+
                         {/* Skip Backward */}
                         <Button
                           size="sm"
@@ -256,7 +256,7 @@ export function UserPlayback({
                         >
                           <SkipBack className="h-4 w-4" />
                         </Button>
-                        
+
                         {/* Skip Forward */}
                         <Button
                           size="sm"
@@ -267,7 +267,7 @@ export function UserPlayback({
                           <SkipForward className="h-4 w-4" />
                         </Button>
                       </div>
-                      
+
                       <div className="flex items-center gap-2">
                         {/* Volume Control */}
                         <Button
@@ -282,7 +282,7 @@ export function UserPlayback({
                             <Volume2 className="h-4 w-4" />
                           )}
                         </Button>
-                        
+
                         <div className="w-20">
                           <Slider
                             value={[isMuted ? 0 : volume]}
@@ -292,7 +292,7 @@ export function UserPlayback({
                             className="w-full"
                           />
                         </div>
-                        
+
                         {/* Fullscreen */}
                         <Button
                           size="sm"
@@ -311,7 +311,7 @@ export function UserPlayback({
                   </div>
                 </div>
               )}
-              
+
               <div className="flex items-center gap-3">
                 <div className="h-12 w-12 rounded-lg bg-primary/20 flex items-center justify-center">
                   <Film className="h-6 w-6 text-primary" />
@@ -337,7 +337,7 @@ export function UserPlayback({
                   </div>
                 </div>
               )}
-              
+
               {/* Video Info */}
               {videoUrl && (
                 <div className="text-xs text-muted-foreground font-mono space-y-1">
@@ -347,33 +347,177 @@ export function UserPlayback({
                 </div>
               )}
 
-              {/* Chunk Loading Status */}
+              {/* Chunk Distribution & Failover Detail */}
               <div className="space-y-2">
-                <p className="text-xs text-muted-foreground">Parallel chunk fetching:</p>
-                <div className="flex flex-wrap gap-2">
-                  {activeVideo.chunks.map((chunk) => {
-                    const isOnline = isChunkNodeOnline(chunk.nodeId);
-                    return (
-                      <div key={chunk.id} className="relative">
-                        <ChunkBadge
-                          nodeId={chunk.nodeId}
-                          index={chunk.index}
-                          isLoading={loadingChunks.has(chunk.id) && isOnline}
-                          isLoaded={loadedChunks.has(chunk.id)}
-                        />
-                        {!isOnline && (
-                          <div className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-destructive" />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                {activeVideo.chunks.some(c => !isChunkNodeOnline(c.nodeId)) && (
-                  <p className="text-xs text-destructive font-mono">
-                    ⚠ Some chunks unavailable (node offline)
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold text-muted-foreground tracking-wide uppercase">
+                    Chunk Routing Table
                   </p>
-                )}
+                  <span className="text-[10px] font-mono text-muted-foreground bg-muted px-2 py-0.5 rounded">
+                    video-id: {activeVideo.id.substring(0, 12)}...
+                  </span>
+                </div>
+
+                <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                  {activeVideo.chunks
+                    .slice()
+                    .sort((a, b) => a.index - b.index)
+                    .map((chunk) => {
+                      const primaryNode = nodes.find(n => n.id === chunk.nodeId);
+                      const replicaNodeId = chunk.replicas?.[0] ?? null;
+                      const replicaNode = nodes.find(n => n.id === replicaNodeId);
+
+                      const primaryOnline = primaryNode?.status === 'online';
+                      const replicaOnline = replicaNode?.status === 'online';
+
+                      // Determine actual fetch source
+                      const isFailover = !primaryOnline && replicaOnline;
+                      const isBothOffline = !primaryOnline && !replicaOnline;
+
+                      const isLoading = loadingChunks.has(chunk.id);
+                      const isLoaded = loadedChunks.has(chunk.id);
+
+                      const NODE_COLORS: Record<string, string> = {
+                        'node-a': '#4ade80', 'node-b': '#60a5fa', 'node-c': '#c084fc',
+                      };
+
+                      return (
+                        <div
+                          key={chunk.id}
+                          className={`rounded-lg border font-mono text-[11px] px-3 py-2.5 transition-all ${isBothOffline
+                              ? 'border-red-500/40 bg-red-500/5'
+                              : isFailover
+                                ? 'border-orange-500/50 bg-orange-500/8'
+                                : isLoaded
+                                  ? 'border-green-500/30 bg-green-500/5'
+                                  : isLoading
+                                    ? 'border-primary/40 bg-primary/5'
+                                    : 'border-border bg-muted/20'
+                            }`}
+                        >
+                          {/* Top row: chunk header */}
+                          <div className="flex items-center justify-between mb-1.5">
+                            <div className="flex items-center gap-2">
+                              {/* Status indicator */}
+                              {isLoaded && <span className="text-green-400">✓</span>}
+                              {isLoading && <span className="text-primary animate-spin inline-block">◌</span>}
+                              {isBothOffline && <span className="text-red-400">✗</span>}
+                              {!isLoaded && !isLoading && !isBothOffline && <span className="text-muted-foreground">○</span>}
+
+                              <span className="font-bold text-foreground">Chunk #{chunk.index + 1}</span>
+
+                              {isFailover && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-400 font-bold animate-pulse">
+                                  ⚡ FAILOVER
+                                </span>
+                              )}
+                              {isBothOffline && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 font-bold">
+                                  ✗ UNAVAILABLE
+                                </span>
+                              )}
+                              {isLoaded && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-green-500/15 text-green-400">
+                                  loaded
+                                </span>
+                              )}
+                              {isLoading && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-primary/15 text-primary">
+                                  fetching...
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[9px] text-muted-foreground/60">
+                              {chunk.size ? `${(chunk.size / 1024).toFixed(0)} KB` : ''}
+                            </span>
+                          </div>
+
+                          {/* Chunk ID */}
+                          <div className="text-[9px] text-muted-foreground/50 mb-2 truncate">
+                            ID: {chunk.id}
+                          </div>
+
+                          {/* Node routing */}
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {/* Primary node */}
+                            <div className={`flex items-center gap-1 px-2 py-1 rounded ${primaryOnline ? 'bg-muted/40' : 'bg-red-500/10'}`}>
+                              <span className="text-yellow-400 text-[10px]">★</span>
+                              <span
+                                className="font-bold text-[10px]"
+                                style={{ color: primaryOnline ? NODE_COLORS[chunk.nodeId] : '#f87171' }}
+                              >
+                                {chunk.nodeId}
+                              </span>
+                              <span className="text-[9px]">
+                                {primaryOnline
+                                  ? <span className="text-green-400">● online</span>
+                                  : <span className="text-red-400">✗ offline</span>}
+                              </span>
+                              <span className="text-[9px] text-muted-foreground">(primary)</span>
+                              {isLoaded && primaryOnline && !isFailover && (
+                                <span className="text-[9px] text-green-400 font-bold">← fetched here</span>
+                              )}
+                            </div>
+
+                            {/* Arrow */}
+                            {replicaNodeId && (
+                              <span className={`text-[10px] ${isFailover ? 'text-orange-400' : 'text-muted-foreground/40'}`}>
+                                {isFailover ? '⇒' : '|'}
+                              </span>
+                            )}
+
+                            {/* Replica node */}
+                            {replicaNodeId && (
+                              <div className={`flex items-center gap-1 px-2 py-1 rounded ${isFailover ? 'bg-orange-500/15 border border-orange-500/30' : 'bg-muted/20'
+                                }`}>
+                                <span className="text-muted-foreground text-[10px]">⬡</span>
+                                <span
+                                  className="font-bold text-[10px]"
+                                  style={{ color: replicaOnline ? NODE_COLORS[replicaNodeId] : '#f87171' }}
+                                >
+                                  {replicaNodeId}
+                                </span>
+                                <span className="text-[9px]">
+                                  {replicaOnline
+                                    ? <span className="text-green-400">● online</span>
+                                    : <span className="text-red-400">✗ offline</span>}
+                                </span>
+                                <span className="text-[9px] text-muted-foreground">(replica)</span>
+                                {isFailover && isLoaded && (
+                                  <span className="text-[9px] text-orange-400 font-bold">← failover here</span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Failover explanation */}
+                          {isFailover && (
+                            <div className="mt-1.5 text-[9px] text-orange-400 bg-orange-500/10 rounded px-2 py-1">
+                              Primary {chunk.nodeId} is OFFLINE → serving from replica {replicaNodeId}
+                            </div>
+                          )}
+                          {isBothOffline && (
+                            <div className="mt-1.5 text-[9px] text-red-400 bg-red-500/10 rounded px-2 py-1">
+                              Both {chunk.nodeId} and {replicaNodeId} are OFFLINE — chunk cannot be loaded
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+
+                {/* Summary line */}
+                <div className="flex items-center justify-between text-[10px] font-mono pt-1 border-t border-border">
+                  <span className="text-muted-foreground">
+                    {loadedChunks.size}/{activeVideo.chunks.length} chunks loaded
+                    {activeVideo.chunks.some(c => !nodes.find(n => n.id === c.nodeId) || nodes.find(n => n.id === c.nodeId)?.status === 'offline') && (
+                      <span className="text-orange-400 ml-2">· failover active</span>
+                    )}
+                  </span>
+                  <span className="text-muted-foreground">N=2 replication</span>
+                </div>
               </div>
+
             </div>
           </CardContent>
         </Card>

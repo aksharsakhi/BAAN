@@ -22,3 +22,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# BAAN Specific
+backend/data/
+backend/coordinator/uploads/
+backend/coordinator/videos.json
+dist-user/
+user-app-root/

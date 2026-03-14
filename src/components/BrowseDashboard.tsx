@@ -1,14 +1,9 @@
 import { useState, useMemo } from 'react';
-import { Search, Filter, X, Play, Pause, Film, Loader2 } from 'lucide-react';
+import { Search, X, Film, Play, Trash2, Database, HardDrive, RefreshCw } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { MovieCard } from './MovieCard';
-import { HeroBanner } from './HeroBanner';
-import { Progress } from '@/components/ui/progress';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Video, StorageNode } from '@/types/baan';
-import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { ChunkBadge } from './ChunkBadge';
 
 interface BrowseDashboardProps {
   videos: Video[];
@@ -19,225 +14,225 @@ interface BrowseDashboardProps {
   onPlayVideo: (video: Video) => void;
 }
 
-export function BrowseDashboard({
-  videos,
-  nodes,
-  activeVideo,
-  loadingChunks,
-  loadedChunks,
-  onPlayVideo,
-}: BrowseDashboardProps) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
-  const [showPlayer, setShowPlayer] = useState(false);
+function formatDuration(s: number) {
+  const m = Math.floor(s / 60);
+  const sec = s % 60;
+  return `${m}:${sec.toString().padStart(2, '0')}`;
+}
 
-  const genres = useMemo(() => {
-    const genreSet = new Set(videos.map(v => v.genre).filter(Boolean));
-    return Array.from(genreSet) as string[];
-  }, [videos]);
+function formatBytes(bytes: number) {
+  if (!bytes) return '—';
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
-  const filteredVideos = useMemo(() => {
-    return videos.filter(video => {
-      const matchesSearch = video.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        video.description?.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesGenre = !selectedGenre || video.genre === selectedGenre;
-      return matchesSearch && matchesGenre;
-    });
-  }, [videos, searchQuery, selectedGenre]);
+const NODE_COLORS: Record<string, { text: string; bg: string; border: string }> = {
+  'node-a': { text: 'text-green-400', bg: 'bg-green-500/15', border: 'border-green-500/30' },
+  'node-b': { text: 'text-blue-400', bg: 'bg-blue-500/15', border: 'border-blue-500/30' },
+  'node-c': { text: 'text-purple-400', bg: 'bg-purple-500/15', border: 'border-purple-500/30' },
+};
 
-  const featuredVideo = videos[1]; // Sintel as featured
+export function BrowseDashboard({ videos, nodes, activeVideo, loadingChunks, loadedChunks, onPlayVideo }: BrowseDashboardProps) {
+  const [search, setSearch] = useState('');
+  const [expanded, setExpanded] = useState<string | null>(null);
 
-  const videosByGenre = useMemo(() => {
-    const grouped: Record<string, Video[]> = {};
-    filteredVideos.forEach(video => {
-      const genre = video.genre || 'Other';
-      if (!grouped[genre]) grouped[genre] = [];
-      grouped[genre].push(video);
-    });
-    return grouped;
-  }, [filteredVideos]);
+  const filtered = useMemo(() =>
+    videos.filter(v => v.name.toLowerCase().includes(search.toLowerCase())),
+    [videos, search]
+  );
 
-  const handlePlay = (video: Video) => {
-    onPlayVideo(video);
-    setShowPlayer(true);
-  };
-
-  const getProgress = () => {
-    if (!activeVideo) return 0;
-    return (loadedChunks.size / activeVideo.chunks.length) * 100;
-  };
-
-  const isChunkNodeOnline = (nodeId: string) => {
-    const node = nodes.find(n => n.id === nodeId);
-    return node?.status === 'online';
-  };
+  const totalSize = videos.reduce((s, v) => s + v.chunks.reduce((cs, c) => cs + c.size, 0), 0);
+  const totalChunks = videos.reduce((s, v) => s + v.chunks.length, 0);
+  const onlineNodes = nodes.filter(n => n.status === 'online').length;
 
   return (
-    <div className="space-y-8">
-      {/* Hero Banner */}
-      <HeroBanner video={featuredVideo} onPlay={handlePlay} />
-
-      {/* Search and Filters */}
-      <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search movies..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-10 bg-muted/50"
-          />
-          {searchQuery && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7"
-              onClick={() => setSearchQuery('')}
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <Filter className="h-4 w-4 text-muted-foreground" />
-          <Badge
-            variant={selectedGenre === null ? 'default' : 'secondary'}
-            className="cursor-pointer"
-            onClick={() => setSelectedGenre(null)}
-          >
-            All
-          </Badge>
-          {genres.map(genre => (
-            <Badge
-              key={genre}
-              variant={selectedGenre === genre ? 'default' : 'secondary'}
-              className="cursor-pointer"
-              onClick={() => setSelectedGenre(genre)}
-            >
-              {genre}
-            </Badge>
-          ))}
-        </div>
+    <div className="space-y-6">
+      {/* Header */}
+      <div>
+        <h2 className="text-2xl font-bold tracking-tight">Video Library</h2>
+        <p className="text-muted-foreground text-sm">All uploaded videos and their distributed chunk mappings</p>
       </div>
 
-      {/* Search Results */}
-      {searchQuery && (
-        <div className="space-y-4">
-          <h2 className="text-lg font-semibold">
-            Search Results <span className="text-muted-foreground font-normal">({filteredVideos.length})</span>
-          </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
-            {filteredVideos.map(video => (
-              <MovieCard key={video.id} video={video} onPlay={handlePlay} />
-            ))}
-          </div>
-        </div>
-      )}
+      {/* Stats */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {[
+          { label: 'Total Videos', value: videos.length, icon: Film, color: 'text-primary' },
+          { label: 'Total Chunks', value: totalChunks, icon: Database, color: 'text-blue-400' },
+          { label: 'Storage Used', value: formatBytes(totalSize), icon: HardDrive, color: 'text-purple-400' },
+          { label: 'Nodes Online', value: `${onlineNodes}/${nodes.length}`, icon: RefreshCw, color: onlineNodes === nodes.length ? 'text-green-400' : 'text-orange-400' },
+        ].map(stat => (
+          <Card key={stat.label}>
+            <CardContent className="pt-4 pb-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs text-muted-foreground">{stat.label}</p>
+                  <p className={`text-2xl font-bold font-mono mt-1 ${stat.color}`}>{stat.value}</p>
+                </div>
+                <stat.icon className={`h-8 w-8 ${stat.color} opacity-50`} />
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
 
-      {/* Browse by Genre */}
-      {!searchQuery && Object.entries(videosByGenre).map(([genre, genreVideos]) => (
-        <div key={genre} className="space-y-3">
-          <h2 className="text-lg font-semibold">{genre}</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
-            {genreVideos.map(video => (
-              <MovieCard key={video.id} video={video} onPlay={handlePlay} />
-            ))}
-          </div>
-        </div>
-      ))}
+      {/* Search */}
+      <div className="relative max-w-sm">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+        <Input
+          placeholder="Search videos..."
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          className="pl-10"
+        />
+        {search && (
+          <Button variant="ghost" size="icon" className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7" onClick={() => setSearch('')}>
+            <X className="h-4 w-4" />
+          </Button>
+        )}
+      </div>
 
-      {/* Continue Watching */}
-      {!searchQuery && (
+      {/* Video List */}
+      {filtered.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-20 space-y-3">
+          <Film className="h-12 w-12 text-muted-foreground/30" />
+          <p className="text-muted-foreground">
+            {search ? `No videos match "${search}"` : 'No videos uploaded yet. Go to Admin to upload.'}
+          </p>
+        </div>
+      ) : (
         <div className="space-y-3">
-          <h2 className="text-lg font-semibold">Trending Now</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
-            {videos.slice(0, 6).map(video => (
-              <MovieCard key={video.id} video={video} onPlay={handlePlay} />
-            ))}
-          </div>
+          {filtered.map(video => {
+            const isExpanded = expanded === video.id;
+            const totalVideoSize = video.chunks.reduce((s, c) => s + c.size, 0);
+            const uploadedAt = new Date(video.uploadedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+            const isPlaying = activeVideo?.id === video.id;
+            const loadProgess = isPlaying ? Math.round((loadedChunks.size / video.chunks.length) * 100) : null;
+
+            return (
+              <Card key={video.id} className={`transition-all ${isExpanded ? 'border-primary/30' : ''}`}>
+                <CardContent className="p-0">
+                  {/* Main row */}
+                  <div
+                    className="flex items-center gap-4 p-4 cursor-pointer hover:bg-muted/20 rounded-t-lg transition-colors"
+                    onClick={() => setExpanded(isExpanded ? null : video.id)}
+                  >
+                    {/* Thumbnail placeholder */}
+                    <div className="h-12 w-20 bg-primary/10 rounded-md flex items-center justify-center shrink-0">
+                      <Film className="h-5 w-5 text-primary/60" />
+                    </div>
+
+                    {/* Meta */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="font-semibold truncate">{video.name}</p>
+                        {isPlaying && (
+                          <span className="text-[10px] font-mono bg-primary/20 text-primary px-2 py-0.5 rounded animate-pulse">
+                            {loadProgess}% buffered
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3 mt-1 text-[11px] text-muted-foreground font-mono">
+                        <span>{formatDuration(video.duration)}</span>
+                        <span>·</span>
+                        <span>{video.chunks.length} chunks</span>
+                        <span>·</span>
+                        <span>{formatBytes(totalVideoSize)}</span>
+                        <span>·</span>
+                        <span>{uploadedAt}</span>
+                      </div>
+                    </div>
+
+                    {/* Chunk node mini-map */}
+                    <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+                      {video.chunks.map(chunk => {
+                        const nc = NODE_COLORS[chunk.nodeId];
+                        const primaryOnline = nodes.find(n => n.id === chunk.nodeId)?.status === 'online';
+                        return (
+                          <div
+                            key={chunk.id}
+                            title={`Chunk #${chunk.index + 1} → ${chunk.nodeId} (${primaryOnline ? 'online' : 'OFFLINE'})`}
+                            className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border ${nc?.bg} ${nc?.text} ${nc?.border} ${!primaryOnline ? 'opacity-40' : ''}`}
+                          >
+                            #{chunk.index + 1}→{chunk.nodeId.split('-')[1]?.toUpperCase()}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Actions */}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        size="sm"
+                        variant={isPlaying ? 'default' : 'outline'}
+                        className="h-8 gap-1.5"
+                        onClick={e => { e.stopPropagation(); onPlayVideo(video); }}
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        {isPlaying ? 'Playing' : 'Simulate'}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Expanded chunk detail */}
+                  {isExpanded && (
+                    <div className="border-t border-border px-4 py-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Chunk Distribution Table</p>
+                        <span className="text-[10px] font-mono text-muted-foreground">video-id: {video.id}</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {video.chunks.sort((a, b) => a.index - b.index).map(chunk => {
+                          const primaryNode = nodes.find(n => n.id === chunk.nodeId);
+                          const replicaId = chunk.replicas?.[0];
+                          const replicaNode = nodes.find(n => n.id === replicaId);
+                          const primaryOnline = primaryNode?.status === 'online';
+                          const replicaOnline = replicaNode?.status === 'online';
+                          const isFailover = !primaryOnline && replicaOnline;
+                          const nc = NODE_COLORS[chunk.nodeId];
+                          const rnc = replicaId ? NODE_COLORS[replicaId] : null;
+
+                          return (
+                            <div
+                              key={chunk.id}
+                              className={`rounded-lg border p-3 font-mono text-[11px] ${isFailover ? 'border-orange-500/40 bg-orange-500/5'
+                                  : !primaryOnline && !replicaOnline ? 'border-red-500/40 bg-red-500/5'
+                                    : 'border-border bg-muted/20'
+                                }`}
+                            >
+                              <div className="flex items-center justify-between mb-2">
+                                <span className="font-bold">Chunk #{chunk.index + 1}</span>
+                                <span className="text-muted-foreground">{formatBytes(chunk.size)}</span>
+                                {isFailover && <span className="text-[9px] text-orange-400 font-bold">⚡FAILOVER</span>}
+                              </div>
+                              <p className="text-[9px] text-muted-foreground/50 truncate mb-2">{chunk.id}</p>
+                              {/* Primary */}
+                              <div className={`flex items-center gap-1 px-2 py-1 rounded mb-1 text-[10px] ${nc?.bg} ${nc?.border} border`}>
+                                <span className="text-yellow-400">★</span>
+                                <span className={nc?.text}>{chunk.nodeId}</span>
+                                <span className={primaryOnline ? 'text-green-400' : 'text-red-400'}>{primaryOnline ? '● online' : '✗ offline'}</span>
+                                <span className="text-muted-foreground ml-auto">primary</span>
+                              </div>
+                              {/* Replica */}
+                              {replicaId && rnc && (
+                                <div className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] ${isFailover ? 'bg-orange-500/15 border border-orange-500/30' : `${rnc.bg} ${rnc.border} border`}`}>
+                                  <span className="text-muted-foreground">⬡</span>
+                                  <span className={rnc.text}>{replicaId}</span>
+                                  <span className={replicaOnline ? 'text-green-400' : 'text-red-400'}>{replicaOnline ? '● online' : '✗ offline'}</span>
+                                  <span className="text-muted-foreground ml-auto">{isFailover ? '← serving' : 'replica'}</span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
-
-      {/* Video Player Modal */}
-      <Dialog open={showPlayer} onOpenChange={setShowPlayer}>
-        <DialogContent className="max-w-4xl p-0 overflow-hidden">
-          {activeVideo && (
-            <div className="space-y-0">
-              {/* Video Player Area */}
-              <div className="aspect-video bg-black relative flex items-center justify-center">
-                <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-violet-600/10" />
-                <div className="absolute inset-0 grid-pattern opacity-10" />
-                
-                <div className="relative z-10 text-center space-y-4">
-                  <Film className="h-16 w-16 mx-auto text-muted-foreground/50" />
-                  <div>
-                    <h3 className="text-xl font-semibold">{activeVideo.name}</h3>
-                    <p className="text-sm text-muted-foreground">
-                      Streaming from distributed nodes...
-                    </p>
-                  </div>
-                </div>
-
-                {/* Play/Pause Button */}
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <Button
-                    size="lg"
-                    variant="secondary"
-                    className="h-16 w-16 rounded-full opacity-80 hover:opacity-100"
-                  >
-                    {loadingChunks.size > 0 ? (
-                      <Loader2 className="h-8 w-8 animate-spin" />
-                    ) : (
-                      <Play className="h-8 w-8 ml-1" />
-                    )}
-                  </Button>
-                </div>
-              </div>
-
-              {/* Player Controls */}
-              <div className="p-4 bg-card space-y-4">
-                {/* Progress */}
-                <div className="space-y-2">
-                  <Progress value={getProgress()} className="h-1.5" />
-                  <div className="flex justify-between text-xs text-muted-foreground font-mono">
-                    <span>{loadedChunks.size}/{activeVideo.chunks.length} chunks loaded</span>
-                    <span>{Math.round(getProgress())}% buffered</span>
-                  </div>
-                </div>
-
-                {/* Chunk Status */}
-                <div className="space-y-2">
-                  <p className="text-xs text-muted-foreground">Parallel chunk fetching from nodes:</p>
-                  <div className="flex flex-wrap gap-2">
-                    {activeVideo.chunks.map((chunk) => {
-                      const isOnline = isChunkNodeOnline(chunk.nodeId);
-                      return (
-                        <div key={chunk.id} className="relative">
-                          <ChunkBadge
-                            nodeId={chunk.nodeId}
-                            index={chunk.index}
-                            isLoading={loadingChunks.has(chunk.id) && isOnline}
-                            isLoaded={loadedChunks.has(chunk.id)}
-                          />
-                          {!isOnline && (
-                            <div className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-destructive" />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {activeVideo.chunks.some(c => !isChunkNodeOnline(c.nodeId)) && (
-                    <p className="text-xs text-destructive font-mono">
-                      ⚠ Some chunks unavailable (node offline) - demonstrating fault tolerance
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

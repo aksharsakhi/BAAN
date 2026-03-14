@@ -1,313 +1,265 @@
 import { useState, useCallback, useEffect } from 'react';
-import { Video, StorageNode, VideoChunk } from '@/types/baan';
+import { Video, StorageNode } from '@/types/baan';
 
-const getStoredUrl = (key: string, defaultUrl: string) => localStorage.getItem(key) || defaultUrl;
+// Read URLs from localStorage (so users can configure via UI) or fall back to defaults
+const getUrl = (key: string, def: string) => localStorage.getItem(key) || def;
 
-const NODE_CONFIG: Record<string, string> = {
-  'node-a': getStoredUrl('baan_node_a_url', 'http://localhost:4001'),
-  'node-b': getStoredUrl('baan_node_b_url', 'http://localhost:4002'),
-  'node-c': getStoredUrl('baan_node_c_url', 'http://localhost:4003'),
+const COORDINATOR_URL = getUrl('baan_coordinator_url', 'http://localhost:3001');
+
+const NODE_URLS: Record<string, string> = {
+  'node-a': getUrl('baan_node_a_url', 'http://localhost:4001'),
+  'node-b': getUrl('baan_node_b_url', 'http://localhost:4002'),
+  'node-c': getUrl('baan_node_c_url', 'http://localhost:4003'),
 };
-
-const COORDINATOR_URL = getStoredUrl('baan_coordinator_url', 'http://localhost:3001');
-
-const initialNodes: StorageNode[] = [];
 
 export function useBaanStore() {
   const [videos, setVideos] = useState<Video[]>([]);
-  const [nodes, setNodes] = useState<StorageNode[]>(initialNodes);
+  const [nodes, setNodes] = useState<StorageNode[]>([]);
   const [activeVideo, setActiveVideo] = useState<Video | null>(null);
   const [loadingChunks, setLoadingChunks] = useState<Set<string>>(new Set());
   const [loadedChunks, setLoadedChunks] = useState<Set<string>>(new Set());
+  const [isUploading, setIsUploading] = useState(false);
 
-  // Fetch videos and nodes from coordinator on mount
-  useEffect(() => {
-    fetchVideos();
-    fetchNodes();
-  }, []);
-
-  const fetchVideos = async () => {
+  // ─── Fetch videos from coordinator ───────────────────────
+  const fetchVideos = useCallback(async () => {
     try {
-      console.log("Fetching videos from:", `${COORDINATOR_URL}/videos`);
       const res = await fetch(`${COORDINATOR_URL}/videos`);
-      const data = await res.json();
-      console.log("Videos data received:", data);
-      
-      // Transform backend data to frontend Video type if needed
-      // Backend returns { id, name, chunks: [{id, index, nodes: []}], ... }
-      // Frontend expects chunks to have nodeId (primary)
-      const formattedVideos: Video[] = data.map((v: any) => ({
-        ...v,
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: any[] = await res.json();
+
+      const formatted: Video[] = data.map((v) => ({
+        id: v.id,
+        name: v.name,
+        duration: v.duration,
         uploadedAt: new Date(v.uploadedAt),
         chunks: v.chunks.map((c: any) => ({
           id: c.id,
           index: c.index,
           size: c.size,
-          nodeId: c.nodes[0], // Primary
-          replicas: c.nodes.slice(1) // Backup
-        }))
+          nodeId: c.nodes[0],       // primary node
+          replicas: c.nodes.slice(1), // replica nodes
+        })),
       }));
-      
-      console.log("Formatted videos:", formattedVideos);
-      setVideos(formattedVideos);
-    } catch (err) {
-      console.error("Failed to fetch videos from Coordinator:", err);
-    }
-  };
 
-  const fetchNodes = async () => {
+      setVideos(formatted);
+    } catch (err) {
+      console.error('[Store] Failed to fetch videos:', err);
+    }
+  }, []);
+
+  // ─── Fetch node statuses from coordinator ────────────────
+  const fetchNodes = useCallback(async () => {
     try {
       const res = await fetch(`${COORDINATOR_URL}/nodes`);
-      const data = await res.json();
-      
-      // Transform backend node data to frontend StorageNode type
-      const formattedNodes: StorageNode[] = data.map((node: any) => ({
-        id: node.id,
-        name: node.name || node.id,
-        status: node.status,
-        chunks: [], // Will be populated based on videos
-        capacity: 100,
-        used: node.usage || 0,
-        url: node.url,
-        ip: node.ip_address,
-        port: node.port
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: any[] = await res.json();
+
+      const formatted: StorageNode[] = data.map((n) => ({
+        id: n.id,
+        name: n.name,
+        status: n.status as 'online' | 'offline',
+        chunks: [],
+        capacity: n.capacity || 100,
+        used: n.usage || 0,
+        url: n.url,
       }));
-      
-      setNodes(formattedNodes);
-    } catch (err) {
-      console.error("Failed to fetch nodes from Coordinator:", err);
-      // Fallback to initial nodes if fetch fails
-      setNodes(initialNodes);
-    }
-  };
 
-  const toggleNodeStatus = useCallback((nodeId: string) => {
-    setNodes(prev => prev.map(node =>
-      node.id === nodeId
-        ? { ...node, status: node.status === 'online' ? 'offline' : 'online' }
-        : node
-    ));
+      setNodes(formatted);
+    } catch (err) {
+      console.error('[Store] Failed to fetch nodes:', err);
+    }
   }, []);
 
+  // ─── Load on mount ────────────────────────────────────────
+  useEffect(() => {
+    fetchVideos();
+    fetchNodes();
+    // Refresh node status every 10 seconds
+    const interval = setInterval(fetchNodes, 10000);
+    return () => clearInterval(interval);
+  }, [fetchVideos, fetchNodes]);
+
+  // ─── Refresh nodes (manual) ──────────────────────────────
   const refreshNodes = useCallback(async () => {
-    try {
-      const res = await fetch(`${COORDINATOR_URL}/refresh-nodes`);
-      const data = await res.json();
-      
-      if (data.success) {
-        // Transform backend node data to frontend StorageNode type
-        const formattedNodes: StorageNode[] = data.nodes.map((node: any) => ({
-          id: node.id,
-          name: node.name || node.id,
-          status: 'online', // Initially assume online
-          chunks: [], // Will be populated based on videos
-          capacity: 100,
-          used: 0,
-          url: node.url,
-          ip: node.ip_address,
-          port: node.port
-        }));
-        
-        setNodes(formattedNodes);
-        console.log('Nodes refreshed from Supabase');
-      }
-    } catch (err) {
-      console.error("Failed to refresh nodes from Coordinator:", err);
-    }
+    await Promise.all([fetchNodes(), fetchVideos()]);
+  }, [fetchNodes, fetchVideos]);
+
+  // ─── Toggle node status locally (for demo only) ──────────
+  const toggleNodeStatus = useCallback((nodeId: string) => {
+    setNodes((prev) =>
+      prev.map((n) =>
+        n.id === nodeId
+          ? { ...n, status: n.status === 'online' ? 'offline' : 'online' }
+          : n
+      )
+    );
   }, []);
 
-  const uploadVideo = useCallback(async (name: string, file?: File) => {
-    const formData = new FormData();
-    
-    if (file) {
-      // Use the provided file
-      formData.append('video', file, file.name);
-    } else {
-      // Create a dummy video file for demo purpose
-      const blob = new Blob([new Array(1024 * 1024 * 5).fill(0).map(() => Math.random() * 255).join('')], { type: 'video/mp4' });
-      formData.append('video', blob, `${name}.mp4`);
-    }
-    
-    formData.append('name', name);
-
+  // ─── controlNode — hits coordinator so state persists across refreshes ──
+  const controlNode = useCallback(async (nodeId: string, action: 'up' | 'down') => {
     try {
-      const res = await fetch(`${COORDINATOR_URL}/upload`, {
-        method: 'POST',
-        body: formData
-      });
+      await fetch(`${COORDINATOR_URL}/control-node/${nodeId}?action=${action}`, { method: 'POST' });
+    } catch (err) {
+      console.error('[Store] controlNode failed:', err);
+    }
+    // Optimistically update local state immediately
+    setNodes((prev) =>
+      prev.map((n) =>
+        n.id === nodeId ? { ...n, status: action === 'up' ? 'online' : 'offline' } : n
+      )
+    );
+  }, []);
+
+  // ─── Upload video ─────────────────────────────────────────
+  const uploadVideo = useCallback(async (name: string, file?: File) => {
+    setIsUploading(true);
+    try {
+      const formData = new FormData();
+      if (file) {
+        formData.append('video', file, file.name);
+      } else {
+        // Dummy 5MB blob for demo
+        const blob = new Blob([new Uint8Array(5 * 1024 * 1024)], { type: 'video/mp4' });
+        formData.append('video', blob, `${name}.mp4`);
+      }
+      formData.append('name', name);
+
+      const res = await fetch(`${COORDINATOR_URL}/upload`, { method: 'POST', body: formData });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || `HTTP ${res.status}`);
+      }
       const result = await res.json();
       if (result.success) {
-        await fetchVideos(); // Refresh list
+        await fetchVideos();
+        await fetchNodes();
         return result.video;
       }
-    } catch (e) {
-      console.error("Upload failed", e);
-      throw e; // Re-throw so UI can handle the error
+      throw new Error('Upload failed');
+    } finally {
+      setIsUploading(false);
     }
-  }, []);
+  }, [fetchVideos, fetchNodes]);
 
+  // ─── Simulate chunk loading (with real HTTP fetches) ─────
   const simulateChunkLoading = useCallback((video: Video) => {
-    console.log('Starting chunk loading for video:', video.name);
+    // Clear previous state
     setLoadedChunks(new Set());
     setLoadingChunks(new Set());
     setActiveVideo(video);
 
-    // Sort chunks by index to ensure proper order
+    // Clear any cached blob URLs
+    (window as any).chunkBlobs = {};
+
     const sortedChunks = [...video.chunks].sort((a, b) => a.index - b.index);
-    console.log('Sorted chunks:', sortedChunks);
 
-    sortedChunks.forEach((chunk, index) => {
-      // Logic: Find available node (Primary or Replica)
-      const primaryNode = nodes.find(n => n.id === chunk.nodeId);
-      // We assume first replica is the backup. Logic can be extended for N replicas.
-      const replicaNodeId = chunk.replicas && chunk.replicas.length > 0 ? chunk.replicas[0] : null;
-      const replicaNode = nodes.find(n => n.id === replicaNodeId);
+    sortedChunks.forEach((chunk, idx) => {
+      const primaryNode = nodes.find((n) => n.id === chunk.nodeId);
+      const replicaNodeId = chunk.replicas?.[0] ?? null;
+      const replicaNode = nodes.find((n) => n.id === replicaNodeId);
 
-      let targetNodeId = null;
+      let targetNodeId: string | null = null;
       let isReplica = false;
 
-      // Failover Logic
       if (primaryNode?.status === 'online') {
         targetNodeId = chunk.nodeId;
       } else if (replicaNode?.status === 'online') {
         targetNodeId = replicaNodeId;
         isReplica = true;
-      }
-
-      console.log(`Chunk ${chunk.id}: Primary=${chunk.nodeId}(${primaryNode?.status}), Replica=${replicaNodeId}(${replicaNode?.status})`);
-
-      if (targetNodeId) {
-        setLoadingChunks(prev => new Set([...prev, chunk.id]));
-
-        const nodeUrl = NODE_CONFIG[targetNodeId];
-        console.log(`Fetching chunk ${chunk.id} from ${targetNodeId} (${isReplica ? 'Replica' : 'Primary'}) at ${nodeUrl}...`);
-
-        // Actually fetch the chunk with proper endpoint
-        fetch(`${nodeUrl}/get_chunk/${chunk.id}`)
-          .then(res => {
-            console.log(`Chunk ${chunk.id} response status:`, res.status);
-            if (res.ok) return res.blob();
-            throw new Error(`HTTP ${res.status}`);
-          })
-          .then(blob => {
-            console.log(`Chunk ${chunk.id} loaded, size:`, blob.size);
-            // Store chunk blob for later reassembly
-            const url = URL.createObjectURL(blob);
-            (window as any).chunkBlobs = (window as any).chunkBlobs || {};
-            (window as any).chunkBlobs[chunk.id] = url;
-            
-            setLoadingChunks(prev => {
-              const next = new Set(prev);
-              next.delete(chunk.id);
-              return next;
-            });
-            setLoadedChunks(prev => new Set([...prev, chunk.id]));
-          })
-          .catch(err => {
-            console.error(`Failed to load chunk ${chunk.id}`, err);
-            setLoadingChunks(prev => {
-              const next = new Set(prev);
-              next.delete(chunk.id);
-              return next;
-            });
-          });
+        console.warn(`[Failover] Chunk ${chunk.index}: primary ${chunk.nodeId} OFFLINE → using replica ${replicaNodeId}`);
       } else {
-        console.warn(`Chunk ${chunk.id} unavailable! All nodes offline.`);
-        // Still mark as loaded to prevent infinite loading
-        setLoadedChunks(prev => new Set([...prev, chunk.id]));
+        console.error(`[CRITICAL] Chunk ${chunk.index}: ALL nodes offline. Cannot fetch.`);
+        return; // skip — chunk stays unloaded
       }
+
+      const nodeUrl = NODE_URLS[targetNodeId!];
+      const delay = idx * 400; // stagger requests for visual effect
+
+      // Mark as loading
+      setLoadingChunks((prev) => new Set([...prev, chunk.id]));
+
+      setTimeout(async () => {
+        try {
+          console.log(`[Fetch] Chunk ${chunk.index} from ${targetNodeId} (${isReplica ? 'replica' : 'primary'})`);
+          const res = await fetch(`${nodeUrl}/get_chunk/${chunk.id}`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const blob = await res.blob();
+
+          // Report success to coordinator log
+          fetch(`${COORDINATOR_URL}/log-fetch`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chunkId: chunk.id,
+              chunkIndex: chunk.index,
+              nodeId: targetNodeId,
+              videoName: video.name,
+              isReplica,
+              success: true,
+            }),
+          }).catch(() => { });
+
+          // Cache blob URL for reassembly
+          const blobUrl = URL.createObjectURL(blob);
+          (window as any).chunkBlobs = (window as any).chunkBlobs || {};
+          (window as any).chunkBlobs[chunk.id] = blobUrl;
+
+          setLoadingChunks((prev) => { const s = new Set(prev); s.delete(chunk.id); return s; });
+          setLoadedChunks((prev) => new Set([...prev, chunk.id]));
+        } catch (err: any) {
+          console.error(`[Fetch] Chunk ${chunk.id} failed:`, err);
+
+          // Report failure to coordinator log
+          fetch(`${COORDINATOR_URL}/log-fetch`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chunkId: chunk.id,
+              chunkIndex: chunk.index,
+              nodeId: targetNodeId,
+              videoName: video.name,
+              isReplica,
+              success: false,
+              error: err?.message || 'fetch failed',
+            }),
+          }).catch(() => { });
+
+          setLoadingChunks((prev) => { const s = new Set(prev); s.delete(chunk.id); return s; });
+        }
+      }, delay);
+
     });
   }, [nodes]);
 
-  // Reassemble chunks and create playable video
-  const reassembleVideo = useCallback((video: Video) => {
-    if (!video) {
-      console.log('No video provided to reassemble');
-      return null;
-    }
-    
-    const chunkBlobs = (window as any).chunkBlobs || {};
-    const sortedChunks = [...video.chunks].sort((a, b) => a.index - b.index);
-    
-    console.log('Reassembling video:', video.name);
-    console.log('Total chunks:', sortedChunks.length);
-    console.log('Loaded chunks:', loadedChunks.size);
-    console.log('Chunk blobs available:', Object.keys(chunkBlobs).length);
-    
-    // Check if all chunks are loaded
-    const allLoaded = sortedChunks.every(chunk => loadedChunks.has(chunk.id));
-    if (!allLoaded) {
-      console.warn('Not all chunks loaded yet');
-      return null;
-    }
-    
-    // Get blob URLs in correct order
-    const blobUrls = sortedChunks.map(chunk => chunkBlobs[chunk.id]).filter(Boolean);
-    console.log('Blob URLs retrieved:', blobUrls.length);
-    
-    if (blobUrls.length !== sortedChunks.length) {
-      console.error('Missing chunk blobs:', sortedChunks.length - blobUrls.length, 'missing');
-      return null;
-    }
-    
-    // Create a simple playable video from the chunks
-    console.log('Creating playable video from chunks');
-    
-    // Create a blob from all chunk data
-    const promises = blobUrls.map(url => 
-      fetch(url).then(res => res.arrayBuffer())
-    );
-    
-    Promise.all(promises)
-      .then(buffers => {
-        // Concatenate all buffers
-        const totalLength = buffers.reduce((sum, buffer) => sum + buffer.byteLength, 0);
-        const combinedArray = new Uint8Array(totalLength);
+  // ─── Reassemble chunks into a playable blob URL ──────────
+  const reassembleVideo = useCallback((video: Video): string | null => {
+    const chunkBlobs: Record<string, string> = (window as any).chunkBlobs || {};
+    const sorted = [...video.chunks].sort((a, b) => a.index - b.index);
+
+    const allLoaded = sorted.every((c) => loadedChunks.has(c.id));
+    if (!allLoaded) return null;
+
+    const blobUrls = sorted.map((c) => chunkBlobs[c.id]).filter(Boolean);
+    if (blobUrls.length !== sorted.length) return null;
+
+    // Async: fetch all blob URLs → concat → create object URL → set on window
+    Promise.all(blobUrls.map((url) => fetch(url).then((r) => r.arrayBuffer())))
+      .then((buffers) => {
+        const total = buffers.reduce((s, b) => s + b.byteLength, 0);
+        const combined = new Uint8Array(total);
         let offset = 0;
-        buffers.forEach(buffer => {
-          combinedArray.set(new Uint8Array(buffer), offset);
-          offset += buffer.byteLength;
-        });
-        
-        // Create blob and URL
-        const videoBlob = new Blob([combinedArray], { type: 'video/mp4' });
-        const videoUrl = URL.createObjectURL(videoBlob);
-        console.log('Created combined video blob, size:', videoBlob.size);
-        
-        // Store the URL globally so we can access it
-        (window as any).finalVideoUrl = videoUrl;
-        return videoUrl;
+        for (const buf of buffers) {
+          combined.set(new Uint8Array(buf), offset);
+          offset += buf.byteLength;
+        }
+        const videoBlob = new Blob([combined], { type: 'video/mp4' });
+        (window as any).finalVideoUrl = URL.createObjectURL(videoBlob);
+        console.log('[Reassemble] Video ready, size:', videoBlob.size);
       })
-      .catch(err => {
-        console.error('Error combining chunks:', err);
-      });
-    
-    // Return a placeholder that will be replaced
-    return '#';
+      .catch((err) => console.error('[Reassemble] Failed:', err));
+
+    return '#'; // signal to component to poll window.finalVideoUrl
   }, [loadedChunks]);
-
-  const getNodeChunks = useCallback((nodeId: string) => {
-    return videos.flatMap(video =>
-      video.chunks.filter(chunk => chunk.nodeId === nodeId || chunk.replicas?.includes(nodeId))
-    );
-  }, [videos]);
-
-  const controlNode = useCallback(async (nodeId: string, action: 'up' | 'down') => {
-    try {
-      const response = await fetch(`${COORDINATOR_URL}/control-node/${nodeId}?action=${action}`);
-      const result = await response.json();
-      
-      if (result.success) {
-        console.log(result.message);
-        // Refresh node status
-        fetchVideos();
-      } else {
-        console.error('Failed to control node:', result.error);
-      }
-    } catch (error) {
-      console.error('Error controlling node:', error);
-    }
-  }, []);
 
   return {
     videos,
@@ -315,14 +267,14 @@ export function useBaanStore() {
     activeVideo,
     loadingChunks,
     loadedChunks,
+    isUploading,
     toggleNodeStatus,
+    controlNode,
     uploadVideo,
     fetchVideos,
+    refreshNodes,
     simulateChunkLoading,
     reassembleVideo,
-    getNodeChunks,
     setActiveVideo,
-    controlNode,
-    refreshNodes,
   };
 }
